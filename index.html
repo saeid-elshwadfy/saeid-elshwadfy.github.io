@@ -1652,6 +1652,21 @@
                 <button class="btn-danger" style="flex: none; padding: 6px 16px;" id="logoutBtn">تسجيل الخروج ✖</button>
             </div>
 
+            <div class="admin-section-box" id="articlesAdminBox">
+                <h3 style="color:var(--accent-color);font-family:'Amiri',serif;margin-bottom:10px">✍️ إدارة المقالات الأدبية</h3>
+                <p style="color:var(--text-muted);line-height:1.8">أضف مقالات جديدة أو عدّلها واحذفها من هنا. المقالات الثمانية الموجودة حاليًا ستظل كما هي، والمقالات الجديدة تُحفظ في Firebase في مسار مستقل باسم articles.</p>
+                <form id="articleAdminForm">
+                    <input type="hidden" id="editArticleId" value="">
+                    <div class="form-group"><label for="articleTitleInput">عنوان المقال</label><input id="articleTitleInput" maxlength="180" required placeholder="اكتب عنوان المقال"></div>
+                    <div class="form-group"><label for="articleCategoryInput">التصنيف</label><input id="articleCategoryInput" maxlength="80" required placeholder="مثال: فن الرواية"></div>
+                    <div class="form-group"><label for="articleSummaryInput">نبذة مختصرة</label><textarea id="articleSummaryInput" rows="3" maxlength="500" required placeholder="نبذة تظهر في بطاقة المقال"></textarea></div>
+                    <div class="form-group"><label for="articleContentInput">محتوى المقال</label><textarea id="articleContentInput" rows="10" required placeholder="اكتب المقال كاملًا هنا..."></textarea></div>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="submit" class="btn-primary" id="saveArticleBtn">➕ حفظ المقال الجديد</button><button type="button" class="btn-secondary" id="cancelArticleEditBtn" style="display:none">إلغاء التعديل</button></div>
+                    <small id="articleAdminStatus" style="display:block;margin-top:10px;color:var(--text-muted)"></small>
+                </form>
+                <div id="articlesAdminList" style="margin-top:16px"></div>
+            </div>
+
             <div class="site-stats-badge">
                 <div class="site-stats-item">
                     <span>👁️ عدد زوار الموقع الإجمالي</span>
@@ -2049,6 +2064,15 @@
             </article>
             </div>
         </section>
+        <div id="dynamicArticlesGrid" class="articles-grid" aria-live="polite" style="max-width:1100px;margin:-18px auto 34px;padding:0 26px"></div>
+        <div id="articleReaderModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="articleReaderTitle">
+            <div class="modal-content modal-content-reader" style="text-align:right">
+                <button type="button" class="close-modal" id="closeArticleReader" aria-label="إغلاق" style="border:0;background:transparent;font-size:2rem">&times;</button>
+                <div id="articleReaderCategory" style="color:var(--accent-color);font-weight:800;margin-bottom:8px"></div>
+                <h2 id="articleReaderTitle" style="font-family:'Amiri',serif;color:var(--accent-color);line-height:1.6"></h2>
+                <div id="articleReaderBody" style="white-space:pre-wrap;line-height:2.1;color:var(--text-color);margin-top:18px"></div>
+            </div>
+        </div>
 
         <h2 id="books" class="section-title">✨ الأعمال الأدبية ✨</h2>
         
@@ -2857,6 +2881,101 @@
         document.querySelectorAll('#reviewModalStars .review-star-choice').forEach(button => {
             button.addEventListener('click', () => setReviewModalRating(button.dataset.rating));
         });
+        // إدارة المقالات الجديدة في Firebase دون المساس بالمقالات الثابتة الحالية.
+        let managedArticles = [];
+        const articleForm = document.getElementById('articleAdminForm');
+        const articleStatus = document.getElementById('articleAdminStatus');
+        function renderManagedArticles() {
+            const publicGrid = document.getElementById('dynamicArticlesGrid');
+            const adminList = document.getElementById('articlesAdminList');
+            if (publicGrid) publicGrid.innerHTML = managedArticles.map(a => `
+                <article class="article-card">
+                    <span class="article-category">${escapeHtml(a.category || 'مقال أدبي')}</span>
+                    <h3>${escapeHtml(a.title || '')}</h3>
+                    <p>${escapeHtml(a.summary || '')}</p>
+                    <button type="button" class="btn-primary" data-open-article="${escapeHtml(a.id)}" style="align-self:flex-start">اقرأ المقال كاملًا ←</button>
+                </article>`).join('');
+            if (adminList) adminList.innerHTML = isAdmin && managedArticles.length ? `<h4 style="color:var(--accent-color);margin-bottom:8px">المقالات التي أُضيفت من لوحة التحكم</h4>` + managedArticles.map(a => `
+                <div class="ebook-admin-row"><span style="white-space:normal;min-width:0;flex:1"><strong>${escapeHtml(a.title)}</strong><br><small>${escapeHtml(a.category || '')}</small></span>
+                <span><button type="button" class="btn-edit" data-edit-article="${escapeHtml(a.id)}">تعديل ✏️</button><button type="button" class="btn-danger" data-delete-article="${escapeHtml(a.id)}">حذف 🗑️</button></span></div>`).join('') : (adminList ? '<p style="color:var(--text-muted)">لا توجد مقالات أُضيفت من لوحة التحكم بعد.</p>' : '');
+        }
+        onValue(ref(db, 'articles'), snapshot => {
+            const data = snapshot.val() || {};
+            managedArticles = Object.entries(data).map(([id, value]) => ({ id, ...value })).sort((a,b) => Number(b.updatedAt || b.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0));
+            renderManagedArticles();
+        }, error => {
+            console.warn('تعذر تحميل المقالات الإضافية:', error);
+            if (articleStatus) articleStatus.textContent = 'تعذر تحميل المقالات الإضافية من Firebase. المقالات الأصلية لم تتأثر.';
+        });
+        function resetArticleForm() {
+            articleForm?.reset();
+            const edit = document.getElementById('editArticleId'); if (edit) edit.value = '';
+            const save = document.getElementById('saveArticleBtn'); if (save) save.textContent = '➕ حفظ المقال الجديد';
+            const cancel = document.getElementById('cancelArticleEditBtn'); if (cancel) cancel.style.display = 'none';
+            if (articleStatus) articleStatus.textContent = '';
+        }
+        articleForm?.addEventListener('submit', async e => {
+            e.preventDefault();
+            if (!isAdmin) { alert('غير مصرح: إضافة المقالات متاحة للإدارة فقط.'); return; }
+            const editId = document.getElementById('editArticleId').value;
+            const data = {
+                title: document.getElementById('articleTitleInput').value.trim(),
+                category: document.getElementById('articleCategoryInput').value.trim(),
+                summary: document.getElementById('articleSummaryInput').value.trim(),
+                content: document.getElementById('articleContentInput').value.trim(),
+                updatedAt: Date.now()
+            };
+            if (!data.title || !data.category || !data.summary || !data.content) return;
+            const save = document.getElementById('saveArticleBtn');
+            if (save) { save.disabled = true; save.textContent = 'جارٍ الحفظ...'; }
+            try {
+                if (editId) await update(ref(db, `articles/${editId}`), data);
+                else await set(push(ref(db, 'articles')), { ...data, createdAt: Date.now() });
+                if (articleStatus) articleStatus.textContent = editId ? 'تم تحديث المقال بنجاح.' : 'تمت إضافة المقال بنجاح دون حذف أي مقال سابق.';
+                resetArticleForm();
+            } catch (error) {
+                console.error('Article save failed:', error);
+                if (articleStatus) articleStatus.textContent = 'تعذر الحفظ. قد لا تسمح قواعد Firebase الحالية بالكتابة في المسار articles؛ لم نغيّر أي قواعد.';
+            } finally {
+                if (save) { save.disabled = false; save.textContent = '➕ حفظ المقال الجديد'; }
+            }
+        });
+        document.getElementById('cancelArticleEditBtn')?.addEventListener('click', resetArticleForm);
+        document.addEventListener('click', async e => {
+            const openBtn = e.target.closest('[data-open-article]');
+            if (openBtn) {
+                const item = managedArticles.find(a => a.id === openBtn.dataset.openArticle); if (!item) return;
+                document.getElementById('articleReaderCategory').textContent = item.category || 'مقال أدبي';
+                document.getElementById('articleReaderTitle').textContent = item.title || '';
+                document.getElementById('articleReaderBody').textContent = item.content || '';
+                document.getElementById('articleReaderModal').style.display = 'flex';
+            }
+            const editBtn = e.target.closest('[data-edit-article]');
+            if (editBtn) {
+                if (!isAdmin) return;
+                const item = managedArticles.find(a => a.id === editBtn.dataset.editArticle); if (!item) return;
+                document.getElementById('editArticleId').value = item.id;
+                document.getElementById('articleTitleInput').value = item.title || '';
+                document.getElementById('articleCategoryInput').value = item.category || '';
+                document.getElementById('articleSummaryInput').value = item.summary || '';
+                document.getElementById('articleContentInput').value = item.content || '';
+                document.getElementById('saveArticleBtn').textContent = '💾 حفظ التعديلات';
+                document.getElementById('cancelArticleEditBtn').style.display = 'inline-block';
+                document.getElementById('articlesAdminBox').scrollIntoView({behavior:'smooth',block:'center'});
+            }
+            const deleteBtn = e.target.closest('[data-delete-article]');
+            if (deleteBtn) {
+                if (!isAdmin) return;
+                const item = managedArticles.find(a => a.id === deleteBtn.dataset.deleteArticle); if (!item) return;
+                if (!confirm(`هل تريد حذف المقال «${item.title}»؟ لن يتم حذف أي مقال آخر.`)) return;
+                try { await remove(ref(db, `articles/${item.id}`)); }
+                catch (error) { alert('تعذر حذف المقال. راجع صلاحيات Firebase الحالية.'); console.error(error); }
+            }
+        });
+        const articleModal = document.getElementById('articleReaderModal');
+        document.getElementById('closeArticleReader')?.addEventListener('click', () => { articleModal.style.display = 'none'; });
+        articleModal?.addEventListener('click', e => { if (e.target === articleModal) articleModal.style.display = 'none'; });
+
         let currentReaderBook = null;
         let currentReaderPage = 0;
         let initialDirectBookOpened = false;
@@ -3035,6 +3154,7 @@ onAuthStateChanged(auth, async (user) => {
 
             if (isAdmin) startAdminNotificationsListener();
             else stopAdminNotificationsListener();
+            renderManagedArticles();
 
             const adminPanel = document.getElementById('adminPanel');
             const adminToggleBtn = document.getElementById('adminToggleBtn');
